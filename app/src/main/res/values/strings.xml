@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Default language is English; Chinese lives in values-zh/ -->
+    <string name="app_name">Shape Puzzle</string>
+    <string name="created_by">Created By Alair</string>
+    <string name="hint_drag">Drag each shape into the matching hole!</string>
+    <string name="hint_great">Great job!</string>
+    <string name="time_up">Time\'s Up!</string>
+</resources>

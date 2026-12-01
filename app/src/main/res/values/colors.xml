@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Warm play-room: honey at the top, cream at the bottom -->
+    <color name="play_top">#FFE8C87A</color>
+    <color name="play_bottom">#FFFDF3E3</color>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">拼图启蒙</string>
+    <string name="created_by">Created By Alair</string>
+    <string name="hint_drag">把图形拖到一样的凹槽里！</string>
+    <string name="hint_great">太棒了！</string>
+    <string name="time_up">时间到!</string>
+</resources>
