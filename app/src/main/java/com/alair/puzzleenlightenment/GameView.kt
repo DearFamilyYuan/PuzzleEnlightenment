@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.media.AudioAttributes
 import android.media.SoundPool
+import android.util.Log
 import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -115,6 +116,12 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
     /** Has the child moved a piece in this round? Gates the hint text. */
     private var dragged = false
 
+    // ---------------------------------------------------------------- idle voice nudge
+    /** Seconds since a piece was last picked up or dragged. */
+    private var promptIdleSec = 0f
+    /** Seconds until the next nudge is allowed. */
+    private var promptCooldown = 0f
+
     // ---------------------------------------------------------------- layout
     private val board = RectF()
     private var slotR = 0f
@@ -184,6 +191,13 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
     private var snapSoundId = 0
     private var dingSoundId = 0
     private var cheerSoundId = 0
+    /**
+     * Idle hint voice ("drag each shape into the matching hole"). One
+     * resource id; the locale resource rule picks res/raw (English) or
+     * res/raw-zh (Chinese) at load time.
+     */
+    private var promptSoundId = 0
+    private var promptStream = 0
     private var soundLoaded = false
 
     init {
@@ -195,6 +209,7 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
         snapSoundId = soundPool.load(context, R.raw.snap, 1)
         dingSoundId = soundPool.load(context, R.raw.ding, 1)
         cheerSoundId = soundPool.load(context, R.raw.cheer, 1)
+        promptSoundId = soundPool.load(context, R.raw.prompt, 1)
         soundPool.setOnLoadCompleteListener { _, _, status ->
             if (status == 0) soundLoaded = true
         }
@@ -211,12 +226,14 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
 
     override fun onDetachedFromWindow() {
         running = false
+        stopPrompt()
         Choreographer.getInstance().removeFrameCallback(this)
         super.onDetachedFromWindow()
     }
 
     fun onPauseGame() {
         paused = true
+        stopPrompt()
         lastFrame = 0L
     }
 
@@ -248,6 +265,7 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
                 timeUp = true
                 dragOf.clear()
                 for (p in pieces) p.held = false
+                stopPrompt()
                 post { onTimeUp?.invoke() }
             }
             return
@@ -294,6 +312,23 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
                 // idle wobble: "pick me up!" - gentle sway, stronger every 3 s
                 val nudge = if ((timeSec % 3f) < 0.6f) 2.6f else 1f
                 p.rot = p.homeRot + sin(timeSec * 3.2f + i) * 4.5f * nudge
+            }
+        }
+
+        // idle voice nudge: 5 s without touching a piece and the hint is
+        // spoken aloud, then again every 5 s - the moment a piece is picked
+        // up or dragged the voice is cut off and the timer restarts
+        if (phase == Phase.READY && !timeUp) {
+            if (dragOf.isNotEmpty()) {
+                promptIdleSec = 0f
+                stopPrompt()
+            } else {
+                promptIdleSec += dt
+                if (promptCooldown > 0f) promptCooldown -= dt
+                if (promptIdleSec >= PROMPT_IDLE_SEC && promptCooldown <= 0f) {
+                    playPrompt()
+                    promptCooldown = PROMPT_INTERVAL_SEC
+                }
             }
         }
 
@@ -452,6 +487,10 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
         }
         relayout()
         spawnTimer = 0.3f
+        // fresh board: restart the idle-nudge countdown from zero
+        promptIdleSec = 0f
+        promptCooldown = 0f
+        stopPrompt()
     }
 
     /** The piece locks in: click + chime + haptics + confetti at the hole. */
@@ -471,6 +510,7 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
 
         // a finger still holding a piece that just locked must let go
         dragOf.entries.removeAll { it.value == index }
+        stopPrompt()
 
         performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         playSound(snapSoundId, 1f, 1f)
@@ -500,6 +540,7 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
         doneTimer = CELEBRATE_SEC
         stars++
         dragOf.clear()
+        stopPrompt()
         performHapticFeedback(HapticFeedbackConstants.CONFIRM)
 
         val cx = board.centerX()
@@ -545,6 +586,9 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
                         p.held = true
                         p.rot = 0f
                         dragOf[id] = pi
+                        // touching a piece cancels the voice hint at once
+                        promptIdleSec = 0f
+                        stopPrompt()
                         break
                     }
                 }
@@ -558,6 +602,10 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
                     p.x = event.getX(i)
                     p.y = event.getY(i)
                     dragged = true
+                    if (promptStream != 0 || promptIdleSec > 0f) {
+                        promptIdleSec = 0f
+                        stopPrompt()
+                    }
                     trySnap(pi)
                 }
             }
@@ -593,6 +641,26 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
 
     private fun playSound(id: Int, vol: Float = 1f, pitch: Float = 1f) {
         if (soundLoaded && id != 0) soundPool.play(id, vol, vol, 1, 0, pitch)
+    }
+
+    /** Speak the idle hint once (looping is handled by the 5 s cooldown). */
+    private fun playPrompt() {
+        if (soundLoaded && promptSoundId != 0) {
+            // SoundPool never reports end-of-playback, so a stale stream id
+            // must not gate a new play - the 5 s cooldown does that.
+            promptStream = soundPool.play(promptSoundId, 1f, 1f, 2, 0, 1f)
+            // promptSoundId is a SoundPool handle, not a resource id - log
+            // the resolved resource name from R.raw.prompt instead.
+            Log.i(TAG, "idle prompt: " + context.resources.getResourceName(R.raw.prompt))
+        }
+    }
+
+    /** Cut the hint off the moment a piece is touched. */
+    private fun stopPrompt() {
+        if (promptStream != 0) {
+            soundPool.stop(promptStream)
+            promptStream = 0
+        }
     }
 
     // ---------------------------------------------------------------- bubbles
@@ -860,6 +928,12 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
 
         /** Seconds the celebration lasts before the next board arrives. */
         const val CELEBRATE_SEC = 2.6f
+
+        /** Idle nudge: speak the hint this long after the last drag. */
+        const val PROMPT_IDLE_SEC = 5f
+
+        /** Idle nudge: seconds between two hint voice plays. */
+        const val PROMPT_INTERVAL_SEC = 5f
 
         /** Never let more than this many ambient dots on screen. */
         const val MAX_BUBBLES = 7
