@@ -591,10 +591,10 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
 
         if (phase == Phase.READY && !dragged && !timeUp) {
             hintPaint.alpha = (170 + 70 * sin(timeSec * 3f)).toInt()
-            canvas.drawText(
-                context.getString(R.string.hint_drag),
+            drawFitted(
+                canvas, context.getString(R.string.hint_drag),
                 w / 2f, board.bottom + (h * 0.745f - board.bottom) * 0.42f,
-                hintPaint
+                hintPaint, w * 0.92f
             )
             hintPaint.alpha = 255
         }
@@ -604,10 +604,30 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
         }
         if (timeUp) {
             canvas.drawColor(0x99000000)
-            hintPaint.textSize = 72f * density
-            canvas.drawText(context.getString(R.string.time_up), w / 2f, h / 2f, hintPaint)
-            hintPaint.textSize = 44f * density
+            drawFitted(
+                canvas, context.getString(R.string.time_up),
+                w / 2f, h / 2f, hintPaint, w * 0.92f, 72f * density
+            )
         }
+    }
+
+    /**
+     * Draw [text] centered at (cx, y), shrinking the paint's text size until
+     * it fits [maxWidth] - long strings (especially English) must never be
+     * cut off at the screen edges.
+     */
+    private fun drawFitted(
+        canvas: Canvas, text: String, cx: Float, y: Float,
+        paint: Paint, maxWidth: Float, startSize: Float = 44f * density
+    ) {
+        paint.textSize = startSize
+        var size = startSize
+        while (size > 12f * density && paint.measureText(text) > maxWidth) {
+            size *= 0.92f
+            paint.textSize = size
+        }
+        canvas.drawText(text, cx, y, paint)
+        paint.textSize = startSize
     }
 
     private fun drawBackground(canvas: Canvas, w: Int, h: Int) {
@@ -699,10 +719,9 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
 
     private fun drawFloatTexts(canvas: Canvas) {
         for (t in floatTexts) {
-            numberPaint.textSize = 76f * density
             numberPaint.color = t.color
             numberPaint.alpha = ((t.life / t.maxLife).coerceIn(0f, 1f) * 255).toInt()
-            canvas.drawText(t.text, t.x, t.y, numberPaint)
+            drawFitted(canvas, t.text, t.x, t.y, numberPaint, width * 0.92f, 76f * density)
         }
         numberPaint.alpha = 255
         numberPaint.color = Color.WHITE
