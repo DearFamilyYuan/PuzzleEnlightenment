@@ -121,6 +121,9 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
     private var pieceR = 0f
     private var layoutW = 0
     private var layoutH = 0
+    /** Hint line geometry, computed from the board/tray gap in relayout(). */
+    private var hintY = 0f
+    private var hintSize = 44f
 
     // ---------------------------------------------------------------- clock / session
     private var timeSec = 0f
@@ -342,34 +345,80 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
         if (w == layoutW && h == layoutH) return
         layoutW = w
         layoutH = h
-        board.set(w * 0.05f, h * 0.135f, w * 0.95f, h * 0.50f)
         relayout()
     }
 
-    /** Place the current slots on the board and the pieces in the tray. */
+    /**
+     * Place the current slots on the board and the pieces in the tray.
+     * Four pieces get a 2x2 grid (both board and tray) with much bigger
+     * shapes; two or three keep the single row.
+     */
     private fun relayout() {
         val w = layoutW.toFloat()
         val h = layoutH.toFloat()
         if (w <= 0f || h <= 0f || slots.isEmpty()) return
         val n = slots.size
-        val spacing = board.width() / (n + 0.6f)
-        slotR = minOf(spacing * 0.42f, board.height() * 0.40f)
-        pieceR = slotR
-        val rowY = board.centerY()
-        for (i in slots.indices) {
-            slots[i].cx = board.centerX() + (i - (n - 1) / 2f) * spacing
-            slots[i].cy = rowY
-        }
-        val traySpacing = w / (n + 0.5f)
-        for (i in pieces.indices) {
-            val p = pieces[i]
-            p.homeX = w / 2f + (i - (n - 1) / 2f) * traySpacing
-            p.homeY = h * 0.745f + p.jitterY
-            if (!p.held && !p.snapped) {
-                p.x = p.homeX
-                p.y = p.homeY
+        val four = n == 4
+
+        // the 2x2 board needs a taller panel than the single row
+        board.set(w * 0.05f, h * 0.135f, w * 0.95f, if (four) h * 0.52f else h * 0.50f)
+
+        if (four) {
+            val spacingX = board.width() / 2.6f
+            val spacingY = board.height() / 2.6f
+            slotR = minOf(spacingX, spacingY) * 0.46f
+            pieceR = slotR
+            for (i in 0 until 4) {
+                slots[i].cx = board.centerX() + ((i and 1) - 0.5f) * spacingX
+                slots[i].cy = board.centerY() + ((i shr 1) - 0.5f) * spacingY
+            }
+        } else {
+            val spacing = board.width() / (n + 0.6f)
+            slotR = minOf(spacing * 0.44f, board.height() * 0.44f)
+            pieceR = slotR
+            for (i in 0 until n) {
+                slots[i].cx = board.centerX() + (i - (n - 1) / 2f) * spacing
+                slots[i].cy = board.centerY()
             }
         }
+
+        // tray: 2x2 for four pieces, one row otherwise
+        val trayTop: Float
+        if (four) {
+            val spacingX = w / 2.5f
+            val row0 = h * 0.655f
+            val row1 = h * 0.865f
+            for (i in 0 until 4) {
+                val p = pieces[i]
+                p.homeX = w / 2f + ((i and 1) - 0.5f) * spacingX
+                p.homeY = (if (i < 2) row0 else row1) + p.jitterY
+                if (!p.held && !p.snapped) {
+                    p.x = p.homeX
+                    p.y = p.homeY
+                }
+            }
+            trayTop = row0 - pieceR
+        } else {
+            val traySpacing = w / (n + 0.5f)
+            val rowY = h * 0.745f
+            for (i in pieces.indices) {
+                val p = pieces[i]
+                p.homeX = w / 2f + (i - (n - 1) / 2f) * traySpacing
+                p.homeY = rowY + p.jitterY
+                if (!p.held && !p.snapped) {
+                    p.x = p.homeX
+                    p.y = p.homeY
+                }
+            }
+            trayTop = rowY - pieceR
+        }
+
+        // hint line lives in the gap between the board and the tray, sized
+        // to that gap so it can never collide with either
+        val gapTop = board.bottom + 18f * density
+        val gap = (trayTop - gapTop).coerceAtLeast(40f * density)
+        hintSize = (gap * 0.7f).coerceIn(18f * density, 44f * density)
+        hintY = gapTop + gap * 0.5f + hintSize * 0.35f
     }
 
     // ---------------------------------------------------------------- round flow
@@ -593,8 +642,7 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
             hintPaint.alpha = (170 + 70 * sin(timeSec * 3f)).toInt()
             drawFitted(
                 canvas, context.getString(R.string.hint_drag),
-                w / 2f, board.bottom + (h * 0.745f - board.bottom) * 0.42f,
-                hintPaint, w * 0.92f
+                w / 2f, hintY, hintPaint, w * 0.92f, hintSize
             )
             hintPaint.alpha = 255
         }
