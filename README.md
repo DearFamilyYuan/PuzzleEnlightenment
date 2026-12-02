@@ -16,6 +16,12 @@ second 3, the third 4, and every board after that picks 2-4 at random. When
 every hole is filled the whole board erupts in applause and confetti, a star
 is awarded, and a fresh board arrives.
 
+## Screenshots
+
+| First board (2 pieces) | Four-piece board (2x2 grid) | Board complete |
+|---|---|---|
+| ![2 pieces](docs/screenshot_round.png) | ![2x2 grid](docs/screenshot_grid4.png) | ![celebration](docs/screenshot_celebrate.png) |
+
 ## Features
 
 - Pure Android framework APIs + Kotlin stdlib - no Jetpack, no libraries
@@ -62,6 +68,10 @@ Install on a device:
 ```bash
 adb install -r app/build/outputs/apk/debug/PuzzleEnlightenment-debug.apk
 ```
+
+No build environment? Grab the signed APK from the
+[Releases](https://github.com/DearFamilyYuan/PuzzleEnlightenment/releases)
+page and sideload it — no build environment needed.
 
 ### Release signing (optional)
 
