@@ -60,6 +60,12 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
 
     private class Slot(val shape: Int, var cx: Float = 0f, var cy: Float = 0f)
 
+    /**
+     * slotCellPerm[i] = grid cell that slot [i] occupies on the board.
+     * Shuffled every round so board order never matches tray order.
+     */
+    private var slotCellPerm: List<Int> = emptyList()
+
     private class Bubble(
         var x: Float, var y: Float, val r: Float, val vy: Float,
         val wobPhase: Float, val wobAmp: Float, val wobSpeed: Float
@@ -385,54 +391,56 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
 
     /**
      * Place the current slots on the board and the pieces in the tray.
-     * Four pieces get a 2x2 grid (both board and tray) with much bigger
-     * shapes; two or three keep the single row.
+     *
+     * Both areas use the same grid: one row for up to three pieces, two
+     * rows (3+2 / 3x2 / 4+3 / 4x2) for four to eight. The board grid is
+     * indexed by [slotCellPerm], so the shapes sit in a different order
+     * than the tray - position never gives the answer away.
      */
     private fun relayout() {
         val w = layoutW.toFloat()
         val h = layoutH.toFloat()
         if (w <= 0f || h <= 0f || slots.isEmpty()) return
         val n = slots.size
-        val four = n == 4
+        val rows = if (n <= 3) 1 else 2
+        val cols = if (rows == 1) n else (n + 1) / 2   // ceil(n / 2)
 
-        // the 2x2 board needs a taller panel than the single row
-        board.set(w * 0.05f, h * 0.135f, w * 0.95f, if (four) h * 0.52f else h * 0.50f)
+        // two-row boards need a taller panel than the single row
+        board.set(w * 0.05f, h * 0.135f, w * 0.95f, if (rows > 1) h * 0.52f else h * 0.50f)
 
-        if (four) {
-            val spacingX = board.width() / 2.6f
-            val spacingY = board.height() / 2.6f
-            slotR = minOf(spacingX, spacingY) * 0.46f
-            pieceR = slotR
-            for (i in 0 until 4) {
-                slots[i].cx = board.centerX() + ((i and 1) - 0.5f) * spacingX
-                slots[i].cy = board.centerY() + ((i shr 1) - 0.5f) * spacingY
-            }
+        val spacingX = board.width() / (cols + 0.6f)
+        val spacingY = board.height() / (rows + 0.6f)
+        slotR = if (rows > 1) {
+            minOf(spacingX, spacingY) * 0.46f
         } else {
-            val spacing = board.width() / (n + 0.6f)
-            slotR = minOf(spacing * 0.44f, board.height() * 0.44f)
-            pieceR = slotR
-            for (i in 0 until n) {
-                slots[i].cx = board.centerX() + (i - (n - 1) / 2f) * spacing
-                slots[i].cy = board.centerY()
-            }
+            minOf(spacingX * 0.44f, board.height() * 0.44f)
+        }
+        pieceR = slotR
+
+        // board holes: cell k of the shuffled permutation, row-major grid
+        for (i in slots.indices) {
+            val k = slotCellPerm.getOrElse(i) { i }
+            val cx = board.centerX() + cellOffsetX(k, cols, n, spacingX)
+            val cy = board.centerY() + cellOffsetY(k, cols, rows, spacingY)
+            slots[i].cx = cx
+            slots[i].cy = cy
         }
 
-        // tray: 2x2 for four pieces, one row otherwise
+        // tray: pieces keep their own index order, same grid shape
         val trayTop: Float
-        if (four) {
-            val spacingX = w / 2.5f
-            val row0 = h * 0.655f
-            val row1 = h * 0.865f
-            for (i in 0 until 4) {
+        if (rows > 1) {
+            val traySpacingX = w / (cols + 0.5f)
+            val rowY = floatArrayOf(h * 0.655f, h * 0.865f)
+            for (i in pieces.indices) {
                 val p = pieces[i]
-                p.homeX = w / 2f + ((i and 1) - 0.5f) * spacingX
-                p.homeY = (if (i < 2) row0 else row1) + p.jitterY
+                p.homeX = w / 2f + cellOffsetX(i, cols, n, traySpacingX)
+                p.homeY = rowY[i / cols] + p.jitterY
                 if (!p.held && !p.snapped) {
                     p.x = p.homeX
                     p.y = p.homeY
                 }
             }
-            trayTop = row0 - pieceR
+            trayTop = rowY[0] - pieceR
         } else {
             val traySpacing = w / (n + 0.5f)
             val rowY = h * 0.745f
@@ -456,15 +464,27 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
         hintY = gapTop + gap * 0.5f + hintSize * 0.35f
     }
 
+    /** Horizontal offset of grid cell [k] from the grid center (row-major). */
+    private fun cellOffsetX(k: Int, cols: Int, n: Int, spacing: Float): Float {
+        val row = k / cols
+        val rowCount = if (row == 0) minOf(cols, n) else n - cols
+        val col = k - row * cols
+        return (col - (rowCount - 1) / 2f) * spacing
+    }
+
+    /** Vertical offset of grid cell [k] from the grid center (row-major). */
+    private fun cellOffsetY(k: Int, cols: Int, rows: Int, spacing: Float): Float {
+        if (rows <= 1) return 0f
+        val row = k / cols
+        return (row - (rows - 1) / 2f) * spacing
+    }
+
     // ---------------------------------------------------------------- round flow
 
     private fun startRound() {
-        val n = when (roundIndex) {
-            0 -> 2
-            1 -> 3
-            2 -> 4
-            else -> 2 + Random.nextInt(3)   // 2..4 forever after
-        }
+        // difficulty ramps 2 -> 8 pieces, then falls back to 2 and climbs
+        // again: a slow sawtooth instead of a fixed random range
+        val n = 2 + (roundIndex % 7)
         pieces.clear()
         slots.clear()
         dragOf.clear()
@@ -485,6 +505,11 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
                 homeRot = (Random.nextFloat() - 0.5f) * 26f
             )
         }
+        // shuffle board cells against the tray order: the hole for the
+        // first tray piece is rarely the first cell, so matching needs
+        // shape recognition, not position
+        slotCellPerm = (0 until n).shuffled()
+        Log.i(TAG, "round n=$n perm=$slotCellPerm")
         relayout()
         spawnTimer = 0.3f
         // fresh board: restart the idle-nudge countdown from zero
@@ -847,7 +872,8 @@ class GameView(context: Context) : View(context), Choreographer.FrameCallback {
     private fun drawHud(canvas: Canvas, w: Int) {
         val pad = 24f * density
         val dotR = 11f * density
-        val gap = 34f * density
+        // up to 8 dots; tighten the gap so they never reach the timer
+        val gap = (if (slots.size > 6) 26f else 34f) * density
         val cy = pad + dotR
         for (i in slots.indices) {
             val cx = pad + dotR + i * gap

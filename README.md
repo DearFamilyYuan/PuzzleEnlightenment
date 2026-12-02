@@ -1,6 +1,6 @@
 # Shape Puzzle (拼图启蒙)
 
-A first puzzle for toddlers: 2-4 chunky shapes sit at the bottom of the
+A first puzzle for toddlers: 2-8 chunky shapes sit at the bottom of the
 screen, matching holes wait on the board above. Drag a shape over its own
 hole and it locks in with a "click", a chime and a little burst of
 confetti. Drop it anywhere else and it simply floats back - never an error
@@ -11,21 +11,28 @@ network access.
 
 There are eight shapes (circle, square, triangle, star, heart, flower, fish,
 cat) that differ clearly in both silhouette and color, so matching never
-depends on reading or fine motor control. The first board has 2 pieces, the
-second 3, the third 4, and every board after that picks 2-4 at random. When
-every hole is filled the whole board erupts in applause and confetti, a star
-is awarded, and a fresh board arrives.
+depends on reading or fine motor control. Difficulty ramps slowly: the
+first board has 2 pieces and every board after that adds one more until all
+8 shapes are in play; then it falls back to 2 and climbs again - a gentle
+sawtooth that never stops challenging without overwhelming. The holes are
+shuffled into a different order than the tray on every board, so the answer
+can never be guessed from position. When every hole is filled the whole
+board erupts in applause and confetti, a star is awarded, and a fresh
+board arrives.
 
 ## Screenshots
 
-| First board (2 pieces) | Four-piece board (2x2 grid) | Board complete |
-|---|---|---|
-| ![2 pieces](docs/screenshot_round.png) | ![2x2 grid](docs/screenshot_grid4.png) | ![celebration](docs/screenshot_celebrate.png) |
+| First board (2 pieces) | Four-piece board | Hardest board (8 pieces) | Board complete |
+|---|---|---|---|
+| ![2 pieces](docs/screenshot_round.png) | ![2x2 grid](docs/screenshot_grid4.png) | ![8 pieces](docs/screenshot_grid8.png) | ![celebration](docs/screenshot_celebrate.png) |
 
 ## Features
 
 - Pure Android framework APIs + Kotlin stdlib - no Jetpack, no libraries
 - Custom `View` game loop driven by `Choreographer`, multi-touch drag
+- Difficulty ramps 2 -> 8 pieces then falls back and climbs again; the
+  hole order is shuffled against the tray every board (1 row up to 3
+  pieces, 2 rows from 4 up to 8)
 - Forgiving by design: snap radius is 1.45x the hole radius, pieces float
   home on a miss, idle pieces wiggle to invite a grab
 - Lock-in tween with a slight overshoot, drop shadow, pop scale, ring and
